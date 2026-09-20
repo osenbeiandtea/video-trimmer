@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Video Trimmer v1.2</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%AC%3C/text%3E%3C/svg%3E">
+<style>
+  :root{
+    --bg:#F5F4F1;
+    --surface:#FFFFFF;
+    --surface-2:#ECEAE4;
+    --text:#1B1C20;
+    --text-dim:#6B6E76;
+    --accent:#C9821F;
+    --accent-contrast:#FFFFFF;
+    --border:#DEDAD1;
+    --danger:#B23A24;
+    --selected:rgba(201,130,31,0.18);
+    --track:#DEDAD1;
+  }
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){
+      --bg:#131419;
+      --surface:#1C1E25;
+      --surface-2:#24262E;
+      --text:#EDEEF2;
+      --text-dim:#9296A3;
+      --accent:#E0A63C;
+      --accent-contrast:#131419;
+      --border:#32343E;
+      --danger:#E2624A;
+      --selected:rgba(224,166,60,0.22);
+      --track:#32343E;
+    }
+  }
+  :root[data-theme="dark"]{
+    --bg:#131419;
+    --surface:#1C1E25;
+    --surface-2:#24262E;
+    --text:#EDEEF2;
+    --text-dim:#9296A3;
+    --accent:#E0A63C;
+    --accent-contrast:#131419;
+    --border:#32343E;
+    --danger:#E2624A;
+    --selected:rgba(224,166,60,0.22);
+    --track:#32343E;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--bg);
+    color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Hiragino Sans","Noto Sans JP",sans-serif;
+    -webkit-font-smoothing:antialiased;
+    min-height:100vh;
+  }
+  .mono{ font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .app{
+    max-width:480px;
+    margin:0 auto;
+    padding:20px 16px 48px;
+  }
+  header{
+    display:flex;
+    align-items:baseline;
+    justify-content:space-between;
+    margin-bottom:16px;
+    border-bottom:1px solid var(--border);
+    padding-bottom:12px;
+  }
+  header h1{
+    font-size:19px;
+    font-weight:650;
+    margin:0;
+    letter-spacing:0.01em;
+  }
+  header span{
+    font-size:12px;
+    color:var(--text-dim);
+  }
+
+  /* upload */
+  .dropzone{
+    border:1.5px dashed var(--border);
+    border-radius:10px;
+    padding:36px 16px;
+    text-align:center;
+    background:var(--surface);
+    color:var(--text-dim);
+    cursor:pointer;
+    transition:border-color .15s ease, background .15s ease;
+  }
+  .dropzone:active{ background:var(--surface-2); }
+  .dropzone.drag{ border-color:var(--accent); color:var(--text); }
+  .dropzone strong{ color:var(--text); display:block; font-size:15px; margin-bottom:6px; }
+  .dropzone small{ font-size:12.5px; }
+  input[type=file]{ display:none; }
+
+  /* editor */
+  .editor{ display:none; }
+  .editor.show{ display:block; }
+
+  .video-wrap{
+    background:#000;
+    border-radius:10px;
+    overflow:hidden;
+    margin-bottom:12px;
+    position:relative;
+  }
+  video{
+    display:block;
+    width:100%;
+    height:auto;
+  }
+  .filemeta{
+    display:flex;
+    justify-content:space-between;
+    font-size:11.5px;
+    color:var(--text-dim);
+    margin:2px 2px 16px;
+  }
+  .filemeta button{
+    background:none;
+    border:none;
+    color:var(--accent);
+    font-size:11.5px;
+    padding:0;
+    cursor:pointer;
+    text-decoration:underline;
+  }
+
+  /* timeline */
+  .timeline-track{
+    position:relative;
+    height:34px;
+    background:var(--track);
+    border-radius:8px;
+    cursor:pointer;
+    overflow:hidden;
+  }
+  .timeline-selected{
+    position:absolute;
+    top:0; bottom:0;
+    background:var(--selected);
+    border-left:2px solid var(--accent);
+    border-right:2px solid var(--accent);
+  }
+  .timeline-playhead{
+    position:absolute;
+    top:0; bottom:0;
+    width:2px;
+    background:var(--text);
+    opacity:0.7;
+  }
+  .timeline-labels{
+    display:flex;
+    justify-content:space-between;
+    font-size:11px;
+    color:var(--text-dim);
+    margin-top:6px;
+  }
+
+  /* in/out control cards */
+  .markers{
+    display:flex;
+    flex-direction:column;
+    gap:10px;
+    margin:16px 0;
+  }
+  .marker-card{
+    background:var(--surface);
+    border:1px solid var(--border);
+    border-radius:10px;
+    padding:10px 12px;
+  }
+  .marker-row1{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+  }
+  .marker-title{
+    font-size:12.5px;
+    font-weight:650;
+    color:var(--text-dim);
+    letter-spacing:0.02em;
+  }
+  .marker-time{
+    font-size:16px;
+    font-weight:600;
+  }
+  .marker-row2{
+    display:flex;
+    gap:6px;
+    margin-top:8px;
+  }
+  .btn{
+    appearance:none;
+    border:1px solid var(--border);
+    background:var(--surface-2);
+    color:var(--text);
+    border-radius:7px;
+    padding:7px 10px;
+    font-size:12.5px;
+    cursor:pointer;
+  }
+  .btn:active{ transform:scale(0.97); }
+  .btn.small{ flex:1; padding:7px 4px; text-align:center; }
+  .btn.set{
+    background:transparent;
+    border:1px solid var(--accent);
+    color:var(--accent);
+    font-weight:600;
+  }
+
+  .hint{
+    font-size:12px;
+    color:var(--text-dim);
+    line-height:1.5;
+    margin:2px 2px 18px;
+  }
+
+  .actions{ display:flex; flex-direction:column; gap:10px; margin-top:6px; }
+  .btn-main{
+    appearance:none;
+    border:none;
+    border-radius:9px;
+    padding:13px;
+    font-size:14.5px;
+    font-weight:650;
+    cursor:pointer;
+  }
+  .btn-primary{ background:var(--accent); color:var(--accent-contrast); }
+  .btn-secondary{ background:var(--surface-2); color:var(--text); border:1px solid var(--border); }
+  .btn-main:disabled{ opacity:0.45; cursor:default; }
+
+  .progress-wrap{
+    display:none;
+    margin-top:4px;
+  }
+  .progress-wrap.show{ display:block; }
+  .progress-bar{
+    height:6px;
+    background:var(--track);
+    border-radius:4px;
+    overflow:hidden;
+  }
+  .progress-fill{
+    height:100%;
+    width:0%;
+    background:var(--accent);
+    transition:width .1s linear;
+  }
+  .progress-label{
+    font-size:11.5px;
+    color:var(--text-dim);
+    margin-top:5px;
+  }
+
+  .status{
+    font-size:12.5px;
+    margin-top:10px;
+    min-height:16px;
+  }
+  .status.error{ color:var(--danger); }
+  .status.ok{ color:var(--text); }
+
+  .warning{
+    font-size:12px;
+    background:var(--surface-2);
+    border:1px solid var(--border);
+    border-radius:8px;
+    padding:10px 12px;
+    color:var(--text-dim);
+    margin-bottom:14px;
+    display:none;
+  }
+  .warning.show{ display:block; }
+
+  .filename-card{
+    background:var(--surface);
+    border:1px solid var(--border);
+    border-radius:10px;
+    padding:10px 12px;
+    margin-bottom:16px;
+  }
+  .filename-card label{
+    display:block;
+    font-size:12.5px;
+    font-weight:650;
+    color:var(--text-dim);
+    letter-spacing:0.02em;
+    margin-bottom:6px;
+  }
+  .filename-row{
+    display:flex;
+    align-items:center;
+    gap:0;
+    background:var(--surface-2);
+    border:1px solid var(--border);
+    border-radius:7px;
+    overflow:hidden;
+  }
+  .filename-row input{
+    flex:1;
+    min-width:0;
+    border:none;
+    background:transparent;
+    color:var(--text);
+    font-size:14px;
+    padding:9px 8px 9px 10px;
+    font-family:inherit;
+  }
+  .filename-row input:focus{ outline:none; }
+  .filename-ext{
+    flex-shrink:0;
+    padding:9px 10px 9px 0;
+    font-size:13px;
+    color:var(--text-dim);
+  }
+  .filename-hint{
+    font-size:11.5px;
+    color:var(--text-dim);
+    margin:6px 2px 0;
+    line-height:1.4;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header>
+    <h1>動画トリミング</h1>
+    <span class="mono">v1.2</span>
+  </header>
+
+  <div class="warning" id="unsupportedWarning">
+    お使いのブラウザは動画の書き出し機能に対応していない可能性があります。トリム範囲の確認はできますが、書き出しでエラーになる場合はChromeなど別のブラウザをお試しください。
+  </div>
+
+  <label class="dropzone" id="dropzone">
+    <strong>動画を選択</strong>
+    <small>タップしてファイルを選ぶ、またはドラッグ&ドロップ</small>
+    <input type="file" id="fileInput" accept="video/*">
+  </label>
+
+  <div class="editor" id="editor">
+
+    <div class="video-wrap">
+      <video id="video" playsinline controls></video>
+    </div>
+    <div class="filemeta">
+      <span id="fileInfo" class="mono"></span>
+      <button id="resetBtn" type="button">別の動画を選ぶ</button>
+    </div>
+
+    <div class="timeline-track" id="timelineTrack">
+      <div class="timeline-selected" id="timelineSelected"></div>
+      <div class="timeline-playhead" id="timelinePlayhead"></div>
+    </div>
+    <div class="timeline-labels">
+      <span class="mono" id="labelZero">0:00.00</span>
+      <span class="mono" id="labelDuration">0:00.00</span>
+    </div>
+
+    <div class="markers">
+      <div class="marker-card">
+        <div class="marker-row1">
+          <span class="marker-title">開始点 IN</span>
+          <span class="marker-time mono" id="inTime">0:00.00</span>
+        </div>
+        <div class="marker-row2">
+          <button class="btn small" data-act="in-frame-back">−1コマ</button>
+          <button class="btn small" data-act="in-back">−0.5秒</button>
+          <button class="btn small set" data-act="in-set">現在位置に設定</button>
+          <button class="btn small" data-act="in-fwd">+0.5秒</button>
+          <button class="btn small" data-act="in-frame-fwd">+1コマ</button>
+        </div>
+      </div>
+
+      <div class="marker-card">
+        <div class="marker-row1">
+          <span class="marker-title">終了点 OUT</span>
+          <span class="marker-time mono" id="outTime">0:00.00</span>
+        </div>
+        <div class="marker-row2">
+          <button class="btn small" data-act="out-frame-back">−1コマ</button>
+          <button class="btn small" data-act="out-back">−0.5秒</button>
+          <button class="btn small set" data-act="out-set">現在位置に設定</button>
+          <button class="btn small" data-act="out-fwd">+0.5秒</button>
+          <button class="btn small" data-act="out-frame-fwd">+1コマ</button>
+        </div>
+      </div>
+    </div>
+
+    <p class="hint">
+      動画を再生またはドラッグして好きな位置で止め、「現在位置に設定」でIN/OUTを決めます。最後のコマが不自然に残る場合は、OUTを「−1コマ」で少しずつ前に動かして調整してください。
+    </p>
+
+    <div class="filename-card">
+      <label for="filenameInput">保存するファイル名</label>
+      <div class="filename-row">
+        <input type="text" id="filenameInput" inputmode="text" autocomplete="off" spellcheck="false">
+        <span class="filename-ext mono" id="filenameExt">.webm</span>
+      </div>
+      <p class="filename-hint">元の動画のファイル名（生成元AIのツール名が含まれることがあります）は使わず、好きな名前に変更できます。</p>
+    </div>
+
+    <div class="actions">
+      <button class="btn-main btn-secondary" id="previewBtn" type="button">▶ トリム範囲をプレビュー</button>
+      <button class="btn-main btn-primary" id="exportBtn" type="button">書き出して保存</button>
+    </div>
+
+    <div class="progress-wrap" id="progressWrap">
+      <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+      <div class="progress-label" id="progressLabel">書き出し中…</div>
+    </div>
+
+    <div class="status" id="status"></div>
+    <p class="hint">
+      元の解像度・アスペクト比をそのまま使って書き出すので、余白（黒帯）は付きません。
+    </p>
+  </div>
+
+  <canvas id="exportCanvas" style="display:none;"></canvas>
+</div>
+
+<script>
+(function(){
+  const dropzone = document.getElementById('dropzone');
+  const fileInput = document.getElementById('fileInput');
+  const editor = document.getElementById('editor');
+  const video = document.getElementById('video');
+  const fileInfo = document.getElementById('fileInfo');
+  const resetBtn = document.getElementById('resetBtn');
+  const timelineTrack = document.getElementById('timelineTrack');
+  const timelineSelected = document.getElementById('timelineSelected');
+  const timelinePlayhead = document.getElementById('timelinePlayhead');
+  const labelDuration = document.getElementById('labelDuration');
+  const inTimeEl = document.getElementById('inTime');
+  const outTimeEl = document.getElementById('outTime');
+  const previewBtn = document.getElementById('previewBtn');
+  const exportBtn = document.getElementById('exportBtn');
+  const progressWrap = document.getElementById('progressWrap');
+  const progressFill = document.getElementById('progressFill');
+  const progressLabel = document.getElementById('progressLabel');
+  const statusEl = document.getElementById('status');
+  const exportCanvas = document.getElementById('exportCanvas');
+  const unsupportedWarning = document.getElementById('unsupportedWarning');
+  const filenameInput = document.getElementById('filenameInput');
+  const filenameExt = document.getElementById('filenameExt');
+
+  let duration = 0;
+  let inT = 0, outT = 0;
+  let currentFileName = 'video';
+  let objectUrl = null;
+  let loopPreview = false;
+  let isExporting = false;
+
+  const FPS = 30; // assumed frame granularity for the ±1-frame nudge
+
+  function fmt(t){
+    if (!isFinite(t) || t < 0) t = 0;
+    const m = Math.floor(t/60);
+    const s = Math.floor(t%60);
+    const cs = Math.floor((t - Math.floor(t))*100);
+    return m + ':' + String(s).padStart(2,'0') + '.' + String(cs).padStart(2,'0');
+  }
+
+  function setStatus(msg, kind){
+    statusEl.textContent = msg || '';
+    statusEl.className = 'status' + (kind ? ' ' + kind : '');
+  }
+
+  function defaultFilename(){
+    const d = new Date();
+    const pad = n => String(n).padStart(2,'0');
+    return 'trim_' + d.getFullYear() + pad(d.getMonth()+1) + pad(d.getDate()) + '_' + pad(d.getHours()) + pad(d.getMinutes());
+  }
+
+  function sanitizeFilename(name){
+    let n = (name || '').trim();
+    n = n.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '');
+    n = n.replace(/\s+/g, ' ').trim();
+    if (n.length > 120) n = n.slice(0, 120);
+    return n;
+  }
+
+  function updateExtLabel(){
+    const picked = pickMime();
+    filenameExt.textContent = '.' + (picked ? picked.ext : 'webm');
+  }
+
+  // ---------- feature detection ----------
+  const hasExportSupport = !!(window.MediaRecorder && HTMLCanvasElement.prototype.captureStream);
+  if (!hasExportSupport){
+    unsupportedWarning.classList.add('show');
+  }
+
+  // ---------- file loading ----------
+  dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('drag'); });
+  dropzone.addEventListener('dragleave', () => dropzone.classList.remove('drag'));
+  dropzone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropzone.classList.remove('drag');
+    if (e.dataTransfer.files && e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+  });
+  fileInput.addEventListener('change', () => {
+    if (fileInput.files && fileInput.files[0]) loadFile(fileInput.files[0]);
+  });
+  resetBtn.addEventListener('click', () => {
+    video.pause();
+    editor.classList.remove('show');
+    dropzone.style.display = '';
+    fileInput.value = '';
+    setStatus('');
+  });
+
+  function loadFile(file){
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    objectUrl = URL.createObjectURL(file);
+    currentFileName = file.name.replace(/\.[^.]+$/, '') || 'video';
+    video.src = objectUrl;
+    video.load();
+    dropzone.style.display = 'none';
+    editor.classList.add('show');
+    setStatus('');
+    filenameInput.value = defaultFilename();
+    updateExtLabel();
+  }
+
+  video.addEventListener('loadedmetadata', () => {
+    duration = video.duration || 0;
+    inT = 0;
+    outT = duration;
+    fileInfo.textContent = video.videoWidth + '×' + video.videoHeight + ' ・ ' + fmt(duration);
+    labelDuration.textContent = fmt(duration);
+    refreshUI();
+  });
+
+  // ---------- timeline / UI sync ----------
+  function refreshUI(){
+    inTimeEl.textContent = fmt(inT);
+    outTimeEl.textContent = fmt(outT);
+    if (duration > 0){
+      const inPct = (inT/duration)*100;
+      const outPct = (outT/duration)*100;
+      timelineSelected.style.left = inPct + '%';
+      timelineSelected.style.width = Math.max(0, outPct - inPct) + '%';
+    }
+  }
+
+  video.addEventListener('timeupdate', () => {
+    if (duration > 0){
+      timelinePlayhead.style.left = (video.currentTime/duration)*100 + '%';
+    }
+    if (loopPreview && video.currentTime >= outT){
+      video.currentTime = inT;
+    }
+  });
+
+  timelineTrack.addEventListener('click', (e) => {
+    if (isExporting || duration <= 0) return;
+    const rect = timelineTrack.getBoundingClientRect();
+    const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left)/rect.width));
+    video.currentTime = ratio * duration;
+  });
+
+  function clampMarkers(){
+    inT = Math.max(0, Math.min(inT, duration));
+    outT = Math.max(0, Math.min(outT, duration));
+    if (outT < inT + 0.02) {
+      // keep at least ~1 frame gap
+      if (document.activeElement) {}
+    }
+  }
+
+  // ---------- marker buttons ----------
+  document.querySelectorAll('[data-act]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (isExporting) return;
+      const act = btn.getAttribute('data-act');
+      const frameStep = 1/FPS;
+      switch(act){
+        case 'in-set': inT = video.currentTime; break;
+        case 'out-set': outT = video.currentTime; break;
+        case 'in-back': inT -= 0.5; video.currentTime = Math.max(0, inT); break;
+        case 'in-fwd': inT += 0.5; video.currentTime = Math.min(duration, inT); break;
+        case 'out-back': outT -= 0.5; video.currentTime = Math.max(0, outT); break;
+        case 'out-fwd': outT += 0.5; video.currentTime = Math.min(duration, outT); break;
+        case 'in-frame-back': inT -= frameStep; video.currentTime = Math.max(0, inT); break;
+        case 'in-frame-fwd': inT += frameStep; video.currentTime = Math.min(duration, inT); break;
+        case 'out-frame-back': outT -= frameStep; video.currentTime = Math.max(0, outT); break;
+        case 'out-frame-fwd': outT += frameStep; video.currentTime = Math.min(duration, outT); break;
+      }
+      clampMarkers();
+      refreshUI();
+    });
+  });
+
+  // ---------- loop preview ----------
+  previewBtn.addEventListener('click', () => {
+    if (isExporting) return;
+    loopPreview = !loopPreview;
+    if (loopPreview){
+      previewBtn.textContent = '■ プレビューを停止';
+      video.currentTime = inT;
+      video.play();
+    } else {
+      previewBtn.textContent = '▶ トリム範囲をプレビュー';
+      video.pause();
+    }
+  });
+
+  // ---------- export ----------
+  let audioCtx = null, sourceNode = null, destNode = null;
+  function ensureAudioGraph(){
+    if (audioCtx) return Promise.resolve();
+    try {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      sourceNode = audioCtx.createMediaElementSource(video);
+      destNode = audioCtx.createMediaStreamDestination();
+      sourceNode.connect(destNode);
+      sourceNode.connect(audioCtx.destination);
+    } catch(e){
+      audioCtx = null; sourceNode = null; destNode = null;
+    }
+    if (audioCtx && audioCtx.state === 'suspended') return audioCtx.resume();
+    return Promise.resolve();
+  }
+
+  function pickMime(){
+    const candidates = [
+      {mime:'video/webm;codecs=vp9,opus', ext:'webm'},
+      {mime:'video/webm;codecs=vp8,opus', ext:'webm'},
+      {mime:'video/webm', ext:'webm'},
+      {mime:'video/mp4;codecs=avc1.42E01E,mp4a.40.2', ext:'mp4'},
+      {mime:'video/mp4', ext:'mp4'}
+    ];
+    for (const c of candidates){
+      if (window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(c.mime)) return c;
+    }
+    return null;
+  }
+
+  function seekTo(t){
+    return new Promise(resolve => {
+      const onSeeked = () => { video.removeEventListener('seeked', onSeeked); resolve(); };
+      video.addEventListener('seeked', onSeeked);
+      video.currentTime = t;
+    });
+  }
+
+  function setExportingState(on){
+    isExporting = on;
+    exportBtn.disabled = on;
+    previewBtn.disabled = on;
+    document.querySelectorAll('[data-act]').forEach(b => b.disabled = on);
+    progressWrap.classList.toggle('show', on);
+    if (!on){
+      progressFill.style.width = '0%';
+    }
+  }
+
+  exportBtn.addEventListener('click', async () => {
+    if (isExporting) return;
+    if (!hasExportSupport){
+      setStatus('このブラウザは書き出しに対応していません。', 'error');
+      return;
+    }
+    if (duration <= 0 || outT - inT < 0.05){
+      setStatus('トリム範囲が短すぎます。IN/OUTを確認してください。', 'error');
+      return;
+    }
+    loopPreview = false;
+    previewBtn.textContent = '▶ トリム範囲をプレビュー';
+    setExportingState(true);
+    setStatus('');
+    progressLabel.textContent = '準備中…';
+
+    try {
+      await ensureAudioGraph();
+
+      exportCanvas.width = video.videoWidth;
+      exportCanvas.height = video.videoHeight;
+      const ctx = exportCanvas.getContext('2d');
+      const canvasStream = exportCanvas.captureStream(FPS);
+      const audioTracks = destNode ? destNode.stream.getAudioTracks() : [];
+      const combined = new MediaStream([...canvasStream.getVideoTracks(), ...audioTracks]);
+
+      const picked = pickMime();
+      const recorder = picked
+        ? new MediaRecorder(combined, {mimeType: picked.mime})
+        : new MediaRecorder(combined);
+      const chunks = [];
+      recorder.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+      const stopped = new Promise((resolve, reject) => {
+        recorder.onstop = resolve;
+        recorder.onerror = reject;
+      });
+
+      video.pause();
+      await seekTo(inT);
+
+      recorder.start();
+      progressLabel.textContent = '書き出し中…';
+      await video.play();
+
+      let raf;
+      await new Promise((resolve) => {
+        const draw = () => {
+          ctx.drawImage(video, 0, 0, exportCanvas.width, exportCanvas.height);
+          const pct = Math.min(100, Math.max(0, ((video.currentTime - inT) / (outT - inT)) * 100));
+          progressFill.style.width = pct + '%';
+          if (video.currentTime >= outT || video.ended){
+            cancelAnimationFrame(raf);
+            video.pause();
+            recorder.stop();
+            resolve();
+            return;
+          }
+          raf = requestAnimationFrame(draw);
+        };
+        raf = requestAnimationFrame(draw);
+      });
+
+      await stopped;
+
+      const outMime = picked ? picked.mime.split(';')[0] : 'video/webm';
+      const ext = picked ? picked.ext : 'webm';
+      const blob = new Blob(chunks, {type: outMime});
+      const baseName = sanitizeFilename(filenameInput.value) || defaultFilename();
+      const filename = baseName + '.' + ext;
+
+      progressLabel.textContent = '保存中…';
+
+      let dl = null;
+      try { dl = window.claude ? await window.claude.use('downloads') : null; } catch(e){ dl = null; }
+
+      if (dl){
+        try {
+          await dl.save({filename, data: blob});
+          setStatus('保存しました：' + filename, 'ok');
+        } catch(err){
+          if (err && err.code === 'declined'){
+            setStatus('保存がキャンセルされました。', 'error');
+          } else {
+            setStatus('保存できませんでした（' + (err && err.code ? err.code : 'unknown') + '）', 'error');
+          }
+        }
+      } else {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setStatus('ダウンロードを開始しました：' + filename, 'ok');
+      }
+    } catch(err){
+      setStatus('書き出し中にエラーが発生しました：' + (err && err.message ? err.message : err), 'error');
+    } finally {
+      setExportingState(false);
+      progressLabel.textContent = '書き出し中…';
+    }
+  });
+
+})();
+</script>
+</body>
+</html>
