@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Video Trimmer v1.2</title>
+<title>Video Trimmer v1.4</title>
+<meta name="claude:search" content="A small in-browser video editor for short clips. Trim a clip frame by frame without black bars, rename the output file, draw notes on a still frame, and join several clips into one video. Similar to a simple mobile video cutter or joiner.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%AC%3C/text%3E%3C/svg%3E">
 <style>
   :root{
@@ -325,6 +326,90 @@
     margin:6px 2px 0;
     line-height:1.4;
   }
+
+  /* ---------- annotate overlay ---------- */
+  body.no-scroll{ overflow:hidden; }
+  .ann{
+    position:fixed; inset:0; z-index:50;
+    background:var(--bg);
+    display:none;
+    flex-direction:column;
+  }
+  .ann.show{ display:flex; }
+  .ann-top{
+    display:flex; align-items:center; justify-content:space-between; gap:8px;
+    padding:10px 12px; border-bottom:1px solid var(--border);
+  }
+  .ann-top h2{ font-size:14px; margin:0; font-weight:650; }
+  .ann-top .btn{ padding:8px 12px; font-size:13px; }
+  .ann-top .btn.save{ background:var(--accent); color:var(--accent-contrast); border-color:var(--accent); font-weight:650; }
+  .ann-stage{
+    flex:1; min-height:0;
+    display:flex; align-items:center; justify-content:center;
+    padding:10px; background:var(--surface-2); overflow:hidden;
+  }
+  #annCanvas{
+    display:block; background:#000; touch-action:none;
+    border-radius:6px; cursor:crosshair;
+  }
+  .ann-tools{
+    border-top:1px solid var(--border);
+    padding:10px 12px calc(10px + env(safe-area-inset-bottom));
+    display:flex; flex-direction:column; gap:8px;
+    background:var(--surface);
+  }
+  .ann-row{ display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .tool-btn{
+    flex:1; min-width:0;
+    appearance:none; border:1px solid var(--border); background:var(--surface-2); color:var(--text);
+    border-radius:7px; padding:9px 4px; font-size:13px; cursor:pointer; text-align:center;
+  }
+  .tool-btn.active{ border-color:var(--accent); color:var(--accent); font-weight:650; background:transparent; }
+  .swatch{
+    width:30px; height:30px; border-radius:50%; border:2px solid var(--border);
+    padding:0; cursor:pointer; flex:none;
+  }
+  .swatch.active{ outline:2px solid var(--accent); outline-offset:2px; }
+  .ann-sep{ flex:1; }
+  .ann-text-row{ display:none; }
+  .ann-text-row.show{ display:flex; }
+  .ann-text-row input{
+    flex:1; min-width:0; font-size:15px; padding:9px 10px; font-family:inherit;
+    border:1px solid var(--border); border-radius:7px; background:var(--surface-2); color:var(--text);
+  }
+  .ann-note{ font-size:11.5px; color:var(--text-dim); margin:0; }
+
+  /* ---------- mode tabs ---------- */
+  .tabs{ display:flex; gap:4px; background:var(--surface-2); border:1px solid var(--border); border-radius:10px; padding:3px; margin-bottom:16px; }
+  .tab{ flex:1; appearance:none; border:none; background:transparent; color:var(--text-dim); font-size:14px; font-weight:600; padding:9px 4px; border-radius:7px; cursor:pointer; font-family:inherit; }
+  .tab.active{ background:var(--surface); color:var(--text); box-shadow:0 1px 2px rgba(0,0,0,.08); }
+  .mode{ display:none; }
+  .mode.show{ display:block; }
+
+  /* ---------- join ---------- */
+  .join-add{
+    display:block; border:1.5px dashed var(--border); border-radius:10px; padding:18px 14px;
+    text-align:center; background:var(--surface); color:var(--text-dim); cursor:pointer; margin-bottom:12px;
+  }
+  .join-add strong{ color:var(--text); display:block; font-size:14.5px; margin-bottom:4px; }
+  .join-add small{ font-size:12px; }
+  .join-list{ list-style:none; margin:0 0 12px; padding:0; display:flex; flex-direction:column; gap:8px; }
+  .join-item{
+    display:flex; align-items:center; gap:10px;
+    background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:8px;
+  }
+  .join-num{ width:22px; text-align:center; font-weight:700; color:var(--accent); flex:none; font-size:14px; }
+  .join-thumb{ width:52px; height:52px; border-radius:6px; background:#000; object-fit:cover; flex:none; }
+  .join-meta{ flex:1; min-width:0; font-size:12px; color:var(--text-dim); line-height:1.45; }
+  .join-meta b{ color:var(--text); font-size:14px; font-weight:600; }
+  .join-btns{ display:flex; gap:4px; flex:none; }
+  .join-btns .btn{ padding:7px 9px; font-size:13px; }
+  .join-empty{ font-size:12.5px; color:var(--text-dim); text-align:center; padding:6px 0 14px; margin:0; }
+  .seg{ display:flex; gap:6px; }
+  .seg .tool-btn{ font-size:12.5px; }
+  .join-total{ display:flex; justify-content:space-between; font-size:12.5px; color:var(--text-dim); margin:0 2px 12px; }
+  .join-total b{ color:var(--text); }
+  #joinVideo{ position:fixed; left:-10px; top:-10px; width:2px; height:2px; opacity:0.01; pointer-events:none; }
 </style>
 </head>
 <body>
@@ -332,13 +417,19 @@
 
   <header>
     <h1>動画トリミング</h1>
-    <span class="mono">v1.2</span>
+    <span class="mono">v1.4</span>
   </header>
 
   <div class="warning" id="unsupportedWarning">
     お使いのブラウザは動画の書き出し機能に対応していない可能性があります。トリム範囲の確認はできますが、書き出しでエラーになる場合はChromeなど別のブラウザをお試しください。
   </div>
 
+  <div class="tabs" role="tablist">
+    <button class="tab active" data-mode="trim" type="button" role="tab">✂ トリミング</button>
+    <button class="tab" data-mode="join" type="button" role="tab">🔗 つなげる <span id="joinCount"></span></button>
+  </div>
+
+  <div class="mode show" id="modeTrim">
   <label class="dropzone" id="dropzone">
     <strong>動画を選択</strong>
     <small>タップしてファイルを選ぶ、またはドラッグ&ドロップ</small>
@@ -409,6 +500,8 @@
 
     <div class="actions">
       <button class="btn-main btn-secondary" id="previewBtn" type="button">▶ トリム範囲をプレビュー</button>
+      <button class="btn-main btn-secondary" id="addToJoinBtn" type="button">🔗 この範囲をつなぐリストに追加</button>
+      <button class="btn-main btn-secondary" id="annotateBtn" type="button">✎ このコマに指示書きする</button>
       <button class="btn-main btn-primary" id="exportBtn" type="button">書き出して保存</button>
     </div>
 
@@ -423,7 +516,87 @@
     </p>
   </div>
 
+  </div><!-- /modeTrim -->
+
+  <div class="mode" id="modeJoin">
+    <label class="join-add">
+      <strong>＋ 動画を追加</strong>
+      <small>複数まとめて選べます。トリミング画面の「つなぐリストに追加」からも入れられます</small>
+      <input type="file" id="joinFileInput" accept="video/*" multiple>
+    </label>
+
+    <ol class="join-list" id="joinList"></ol>
+    <p class="join-empty" id="joinEmpty">まだ動画がありません。上から追加してね。</p>
+
+    <div class="join-total" id="joinTotal" style="display:none">
+      <span>合計 <b class="mono" id="joinTotalTime">0:00.00</b></span>
+      <span>出力サイズ <b class="mono" id="joinSize">-</b>（1本目に合わせる）</span>
+    </div>
+
+    <div class="filename-card" id="joinFitCard" style="display:none">
+      <label>サイズが違う動画のあつかい</label>
+      <div class="seg" id="joinFit">
+        <button class="tool-btn active" data-fit="cover" type="button">黒帯なし（端を切る）</button>
+        <button class="tool-btn" data-fit="contain" type="button">全体を入れる（黒帯あり）</button>
+      </div>
+      <p class="filename-hint">1本目と縦横比が違う動画があるときだけ関係します。「黒帯なし」は端が少し切れます。</p>
+    </div>
+
+    <div class="filename-card">
+      <label for="joinFilenameInput">保存するファイル名</label>
+      <div class="filename-row">
+        <input type="text" id="joinFilenameInput" autocomplete="off" spellcheck="false">
+        <span class="filename-ext mono" id="joinFilenameExt">.webm</span>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button class="btn-main btn-primary" id="joinExportBtn" type="button" disabled>つなげて保存</button>
+    </div>
+    <div class="progress-wrap" id="joinProgressWrap">
+      <div class="progress-bar"><div class="progress-fill" id="joinProgressFill"></div></div>
+      <div class="progress-label" id="joinProgressLabel">書き出し中…</div>
+    </div>
+    <div class="status" id="joinStatus"></div>
+    <p class="hint">順番どおりに再生しながら録画するので、合計の長さぶん時間がかかります。書き出し中は画面を閉じないでね。</p>
+    <video id="joinVideo" playsinline preload="auto"></video>
+  </div><!-- /modeJoin -->
+
   <canvas id="exportCanvas" style="display:none;"></canvas>
+</div>
+
+<div class="ann" id="ann" role="dialog" aria-label="指示書き">
+  <div class="ann-top">
+    <button class="btn" id="annClose" type="button">‹ 戻る</button>
+    <h2>指示書き</h2>
+    <button class="btn save" id="annSave" type="button">画像を保存</button>
+  </div>
+  <div class="ann-stage" id="annStage">
+    <canvas id="annCanvas"></canvas>
+  </div>
+  <div class="ann-tools">
+    <div class="ann-row" id="annTools">
+      <button class="tool-btn active" data-tool="pen" type="button">✎ ペン</button>
+      <button class="tool-btn" data-tool="ellipse" type="button">◯ 囲む</button>
+      <button class="tool-btn" data-tool="arrow" type="button">➚ 矢印</button>
+      <button class="tool-btn" data-tool="text" type="button">T 文字</button>
+    </div>
+    <div class="ann-row ann-text-row" id="annTextRow">
+      <input type="text" id="annTextInput" placeholder="入れる文字を打ってから、画像をタップ" autocomplete="off">
+    </div>
+    <div class="ann-row" id="annColors">
+      <button class="swatch active" data-color="#E5392D" style="background:#E5392D" aria-label="赤" type="button"></button>
+      <button class="swatch" data-color="#F5C518" style="background:#F5C518" aria-label="黄" type="button"></button>
+      <button class="swatch" data-color="#2F7DE1" style="background:#2F7DE1" aria-label="青" type="button"></button>
+      <button class="swatch" data-color="#FFFFFF" style="background:#FFFFFF" aria-label="白" type="button"></button>
+      <button class="swatch" data-color="#111111" style="background:#111111" aria-label="黒" type="button"></button>
+      <span class="ann-sep"></span>
+      <button class="tool-btn" id="annSize" type="button" style="flex:none;padding:9px 12px">太さ: 中</button>
+      <button class="tool-btn" id="annUndo" type="button" style="flex:none;padding:9px 12px">↩ 戻す</button>
+      <button class="tool-btn" id="annClear" type="button" style="flex:none;padding:9px 12px">全消し</button>
+    </div>
+    <p class="ann-note" id="annNote"></p>
+  </div>
 </div>
 
 <script>
@@ -518,7 +691,7 @@
   });
 
   function loadFile(file){
-    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    if (objectUrl && !(window.__joinUsesUrl && window.__joinUsesUrl(objectUrl))) URL.revokeObjectURL(objectUrl);
     objectUrl = URL.createObjectURL(file);
     currentFileName = file.name.replace(/\.[^.]+$/, '') || 'video';
     video.src = objectUrl;
@@ -615,19 +788,28 @@
 
   // ---------- export ----------
   let audioCtx = null, sourceNode = null, destNode = null;
-  function ensureAudioGraph(){
-    if (audioCtx) return Promise.resolve();
-    try {
-      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      sourceNode = audioCtx.createMediaElementSource(video);
-      destNode = audioCtx.createMediaStreamDestination();
-      sourceNode.connect(destNode);
-      sourceNode.connect(audioCtx.destination);
-    } catch(e){
-      audioCtx = null; sourceNode = null; destNode = null;
+  function ensureAudioCtx(){
+    if (!audioCtx){
+      try {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        destNode = audioCtx.createMediaStreamDestination();
+      } catch(e){ audioCtx = null; destNode = null; }
     }
     if (audioCtx && audioCtx.state === 'suspended') return audioCtx.resume();
     return Promise.resolve();
+  }
+  function connectAudio(el){
+    if (!audioCtx || el._srcNode) return;
+    try {
+      el._srcNode = audioCtx.createMediaElementSource(el);
+      el._srcNode.connect(destNode);
+      el._srcNode.connect(audioCtx.destination);
+    } catch(e){}
+  }
+  function ensureAudioGraph(){
+    const p = ensureAudioCtx();
+    connectAudio(video);
+    return p;
   }
 
   function pickMime(){
@@ -766,6 +948,454 @@
       progressLabel.textContent = '書き出し中…';
     }
   });
+
+
+  // ================= annotate (指示書き) =================
+  const ann = document.getElementById('ann');
+  const annCanvas = document.getElementById('annCanvas');
+  const annStage = document.getElementById('annStage');
+  const annNote = document.getElementById('annNote');
+  const annTextRow = document.getElementById('annTextRow');
+  const annTextInput = document.getElementById('annTextInput');
+  const annSizeBtn = document.getElementById('annSize');
+  const actx = annCanvas.getContext('2d');
+  const baseCanvas = document.createElement('canvas');
+
+  let tool = 'pen', color = '#E5392D', sizeIdx = 1;
+  const SIZES = [{n:'細',k:0.6},{n:'中',k:1},{n:'太',k:1.8}];
+  let shapes = [];
+  let cur = null;
+
+  function lw(){ return Math.max(2, annCanvas.width/100) * SIZES[sizeIdx].k; }
+  function fontPx(){ return Math.max(16, annCanvas.width/16) * SIZES[sizeIdx].k; }
+  function outlineFor(c){
+    const r=parseInt(c.slice(1,3),16), g=parseInt(c.slice(3,5),16), b=parseInt(c.slice(5,7),16);
+    return (0.299*r+0.587*g+0.114*b) > 140 ? '#000000' : '#FFFFFF';
+  }
+
+  function drawShape(c, sh){
+    c.save();
+    c.strokeStyle = sh.color; c.fillStyle = sh.color;
+    c.lineWidth = sh.w; c.lineCap = 'round'; c.lineJoin = 'round';
+    if (sh.type === 'pen'){
+      c.beginPath();
+      sh.pts.forEach((pt,i)=> i? c.lineTo(pt[0],pt[1]) : c.moveTo(pt[0],pt[1]));
+      if (sh.pts.length === 1) c.lineTo(sh.pts[0][0]+0.1, sh.pts[0][1]);
+      c.stroke();
+    } else if (sh.type === 'ellipse'){
+      const cx=(sh.x0+sh.x1)/2, cy=(sh.y0+sh.y1)/2;
+      const rx=Math.abs(sh.x1-sh.x0)/2, ry=Math.abs(sh.y1-sh.y0)/2;
+      c.beginPath(); c.ellipse(cx,cy,Math.max(1,rx),Math.max(1,ry),0,0,Math.PI*2); c.stroke();
+    } else if (sh.type === 'arrow'){
+      const dx=sh.x1-sh.x0, dy=sh.y1-sh.y0, len=Math.hypot(dx,dy);
+      if (len < 1){ c.restore(); return; }
+      const ang=Math.atan2(dy,dx), head=Math.min(len*0.5, sh.w*5);
+      c.beginPath(); c.moveTo(sh.x0,sh.y0); c.lineTo(sh.x1,sh.y1); c.stroke();
+      c.beginPath();
+      c.moveTo(sh.x1,sh.y1);
+      c.lineTo(sh.x1-head*Math.cos(ang-0.45), sh.y1-head*Math.sin(ang-0.45));
+      c.lineTo(sh.x1-head*Math.cos(ang+0.45), sh.y1-head*Math.sin(ang+0.45));
+      c.closePath(); c.fill();
+    } else if (sh.type === 'text'){
+      c.font = '700 ' + sh.size + 'px "Hiragino Sans","Noto Sans JP",-apple-system,sans-serif';
+      c.textBaseline = 'middle'; c.textAlign = 'left';
+      c.lineWidth = Math.max(2, sh.size/6);
+      c.strokeStyle = outlineFor(sh.color);
+      c.strokeText(sh.text, sh.x, sh.y);
+      c.fillText(sh.text, sh.x, sh.y);
+    }
+    c.restore();
+  }
+
+  function redraw(){
+    actx.clearRect(0,0,annCanvas.width,annCanvas.height);
+    actx.drawImage(baseCanvas,0,0);
+    shapes.forEach(sh => drawShape(actx, sh));
+    if (cur) drawShape(actx, cur);
+  }
+
+  function fitCanvas(){
+    if (!annCanvas.width) return;
+    const r = annStage.getBoundingClientRect();
+    const availW = r.width - 20, availH = r.height - 20;
+    const k = Math.min(availW/annCanvas.width, availH/annCanvas.height);
+    annCanvas.style.width = Math.max(1, Math.floor(annCanvas.width*k)) + 'px';
+    annCanvas.style.height = Math.max(1, Math.floor(annCanvas.height*k)) + 'px';
+  }
+  window.addEventListener('resize', () => { if (ann.classList.contains('show')) fitCanvas(); });
+
+  function openAnnotate(){
+    if (isExporting) return;
+    if (!video.videoWidth){ setStatus('動画を読み込んでから開いてください。', 'error'); return; }
+    loopPreview = false;
+    previewBtn.textContent = '▶ トリム範囲をプレビュー';
+    video.pause();
+    const w = video.videoWidth, h = video.videoHeight;
+    baseCanvas.width = annCanvas.width = w;
+    baseCanvas.height = annCanvas.height = h;
+    baseCanvas.getContext('2d').drawImage(video,0,0,w,h);
+    shapes = []; cur = null;
+    annNote.textContent = fmt(video.currentTime) + ' のコマに描いています。元の画像サイズのまま保存されます。';
+    ann.classList.add('show');
+    document.body.classList.add('no-scroll');
+    fitCanvas();
+    redraw();
+  }
+  function closeAnnotate(){
+    ann.classList.remove('show');
+    document.body.classList.remove('no-scroll');
+  }
+
+  document.getElementById('annotateBtn').addEventListener('click', openAnnotate);
+  document.getElementById('annClose').addEventListener('click', () => {
+    if (shapes.length && !confirm('描いた内容は保存されません。戻りますか？')) return;
+    closeAnnotate();
+  });
+
+  document.querySelectorAll('#annTools .tool-btn').forEach(b => {
+    b.addEventListener('click', () => {
+      tool = b.dataset.tool;
+      document.querySelectorAll('#annTools .tool-btn').forEach(x => x.classList.toggle('active', x === b));
+      annTextRow.classList.toggle('show', tool === 'text');
+      annCanvas.style.cursor = tool === 'text' ? 'text' : 'crosshair';
+      if (tool === 'text') annTextInput.focus();
+    });
+  });
+  document.querySelectorAll('#annColors .swatch').forEach(b => {
+    b.addEventListener('click', () => {
+      color = b.dataset.color;
+      document.querySelectorAll('#annColors .swatch').forEach(x => x.classList.toggle('active', x === b));
+    });
+  });
+  annSizeBtn.addEventListener('click', () => {
+    sizeIdx = (sizeIdx + 1) % SIZES.length;
+    annSizeBtn.textContent = '太さ: ' + SIZES[sizeIdx].n;
+  });
+  document.getElementById('annUndo').addEventListener('click', () => { shapes.pop(); redraw(); });
+  document.getElementById('annClear').addEventListener('click', () => {
+    if (shapes.length && confirm('描いた内容をすべて消しますか？')){ shapes = []; redraw(); }
+  });
+
+  function pos(e){
+    const r = annCanvas.getBoundingClientRect();
+    return [ (e.clientX - r.left) * annCanvas.width / r.width,
+             (e.clientY - r.top) * annCanvas.height / r.height ];
+  }
+
+  annCanvas.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    const [x,y] = pos(e);
+    if (tool === 'text'){
+      const t = annTextInput.value.trim();
+      if (!t){ annTextInput.focus(); return; }
+      cur = {type:'text', color, text:t, size:fontPx(), x, y};
+    } else if (tool === 'pen'){
+      cur = {type:'pen', color, w:lw(), pts:[[x,y]]};
+    } else {
+      cur = {type:tool, color, w:lw(), x0:x, y0:y, x1:x, y1:y};
+    }
+    annCanvas.setPointerCapture(e.pointerId);
+    redraw();
+  });
+  annCanvas.addEventListener('pointermove', e => {
+    if (!cur) return;
+    e.preventDefault();
+    const [x,y] = pos(e);
+    if (cur.type === 'pen') cur.pts.push([x,y]);
+    else if (cur.type === 'text'){ cur.x = x; cur.y = y; }
+    else { cur.x1 = x; cur.y1 = y; }
+    redraw();
+  });
+  function endStroke(e){
+    if (!cur) return;
+    shapes.push(cur); cur = null; redraw();
+  }
+  annCanvas.addEventListener('pointerup', endStroke);
+  annCanvas.addEventListener('pointercancel', () => { cur = null; redraw(); });
+
+  document.getElementById('annSave').addEventListener('click', () => {
+    redraw();
+    annCanvas.toBlob(async blob => {
+      if (!blob){ annNote.textContent = '画像を作れませんでした。'; return; }
+      const base = sanitizeFilename(filenameInput.value) || defaultFilename();
+      const filename = base + '_note.png';
+      let dl = null;
+      try { dl = window.claude ? await window.claude.use('downloads') : null; } catch(e){ dl = null; }
+      if (dl){
+        try { await dl.save({filename, data: blob}); annNote.textContent = '保存しました：' + filename; }
+        catch(err){ annNote.textContent = (err && err.code === 'declined') ? '保存がキャンセルされました。' : '保存できませんでした（' + (err && err.code ? err.code : 'unknown') + '）'; }
+      } else {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = filename;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        annNote.textContent = 'ダウンロードを開始しました：' + filename;
+      }
+    }, 'image/png');
+  });
+
+
+  // ================= join (つなげる) =================
+  const tabs = document.querySelectorAll('.tab');
+  const modeTrim = document.getElementById('modeTrim');
+  const modeJoin = document.getElementById('modeJoin');
+  const joinList = document.getElementById('joinList');
+  const joinEmpty = document.getElementById('joinEmpty');
+  const joinCount = document.getElementById('joinCount');
+  const joinTotal = document.getElementById('joinTotal');
+  const joinTotalTime = document.getElementById('joinTotalTime');
+  const joinSize = document.getElementById('joinSize');
+  const joinFitCard = document.getElementById('joinFitCard');
+  const joinFileInput = document.getElementById('joinFileInput');
+  const joinFilenameInput = document.getElementById('joinFilenameInput');
+  const joinFilenameExt = document.getElementById('joinFilenameExt');
+  const joinExportBtn = document.getElementById('joinExportBtn');
+  const joinProgressWrap = document.getElementById('joinProgressWrap');
+  const joinProgressFill = document.getElementById('joinProgressFill');
+  const joinProgressLabel = document.getElementById('joinProgressLabel');
+  const joinStatusEl = document.getElementById('joinStatus');
+  const joinVideo = document.getElementById('joinVideo');
+
+  let clips = [];
+  let clipSeq = 0;
+  let fitMode = 'cover';
+  let isJoining = false;
+
+  window.__joinUsesUrl = url => clips.some(c => c.url === url);
+
+  function joinStatus(msg, kind){
+    joinStatusEl.textContent = msg || '';
+    joinStatusEl.className = 'status' + (kind ? ' ' + kind : '');
+  }
+  function joinDefaultName(){ return defaultFilename().replace(/^trim_/, 'join_'); }
+  joinFilenameInput.value = joinDefaultName();
+  joinFilenameExt.textContent = '.' + ((pickMime() || {}).ext || 'webm');
+
+  function switchMode(m){
+    if (isExporting || isJoining) return;
+    tabs.forEach(t => t.classList.toggle('active', t.dataset.mode === m));
+    modeTrim.classList.toggle('show', m === 'trim');
+    modeJoin.classList.toggle('show', m === 'join');
+    video.pause(); loopPreview = false; previewBtn.textContent = '▶ トリム範囲をプレビュー';
+  }
+  tabs.forEach(t => t.addEventListener('click', () => switchMode(t.dataset.mode)));
+
+  function waitEvent(el, ev, ms){
+    return new Promise(resolve => {
+      let done = false;
+      const fin = () => { if (done) return; done = true; el.removeEventListener(ev, fin); resolve(); };
+      el.addEventListener(ev, fin);
+      if (ms) setTimeout(fin, ms);
+    });
+  }
+  async function seekEl(el, t){
+    const p = waitEvent(el, 'seeked', 2500);
+    el.currentTime = t;
+    await p;
+  }
+
+  // probe a clip: size, duration, thumbnail
+  async function probe(url, tIn){
+    const v = document.createElement('video');
+    v.muted = true; v.playsInline = true; v.preload = 'auto';
+    const meta = waitEvent(v, 'loadedmetadata', 8000);
+    v.src = url;
+    await meta;
+    if (!v.videoWidth) throw new Error('読み込めない動画です');
+    await seekEl(v, Math.min(Math.max(tIn + 0.05, 0), Math.max(0, v.duration - 0.05)));
+    let thumb = '';
+    try {
+      const c = document.createElement('canvas');
+      const k = 104 / Math.max(v.videoWidth, v.videoHeight);
+      c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+      c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+      thumb = c.toDataURL('image/jpeg', 0.7);
+    } catch(e){}
+    const info = { w: v.videoWidth, h: v.videoHeight, duration: v.duration, thumb };
+    v.removeAttribute('src'); v.load();
+    return info;
+  }
+
+  async function addClip(url, tIn, tOut, ownUrl, fromTrim){
+    const info = await probe(url, tIn || 0);
+    const inT0 = Math.max(0, tIn || 0);
+    const outT0 = (tOut == null || !isFinite(tOut)) ? info.duration : Math.min(tOut, info.duration);
+    clips.push({ id: ++clipSeq, url, in: inT0, out: outT0, w: info.w, h: info.h, thumb: info.thumb, ownUrl, fromTrim });
+    renderClips();
+  }
+
+  joinFileInput.addEventListener('change', async () => {
+    const files = Array.from(joinFileInput.files || []);
+    joinFileInput.value = '';
+    if (!files.length) return;
+    joinStatus('読み込み中…');
+    let ng = 0;
+    for (const f of files){
+      const url = URL.createObjectURL(f);
+      try { await addClip(url, 0, null, true, false); }
+      catch(e){ ng++; URL.revokeObjectURL(url); }
+    }
+    joinStatus(ng ? ng + '本は読み込めませんでした。' : '', ng ? 'error' : '');
+  });
+
+  document.getElementById('addToJoinBtn').addEventListener('click', async () => {
+    if (isExporting || !objectUrl || duration <= 0) return;
+    if (outT - inT < 0.05){ setStatus('トリム範囲が短すぎます。', 'error'); return; }
+    try {
+      await addClip(objectUrl, inT, outT, false, true);
+      setStatus('つなぐリストに追加しました（' + clips.length + '本目）。「つなげる」タブで確認できます。', 'ok');
+    } catch(e){ setStatus('追加できませんでした。', 'error'); }
+  });
+
+  function releaseClip(c){
+    if (c.ownUrl && !clips.some(o => o !== c && o.url === c.url)) URL.revokeObjectURL(c.url);
+  }
+
+  function renderClips(){
+    joinList.innerHTML = '';
+    let total = 0;
+    clips.forEach((c, i) => {
+      total += Math.max(0, c.out - c.in);
+      const li = document.createElement('li');
+      li.className = 'join-item';
+      const num = document.createElement('span'); num.className = 'join-num'; num.textContent = i + 1;
+      const img = document.createElement('img'); img.className = 'join-thumb'; img.alt = '';
+      if (c.thumb) img.src = c.thumb;
+      const meta = document.createElement('div'); meta.className = 'join-meta';
+      const b = document.createElement('b'); b.className = 'mono'; b.textContent = fmt(c.out - c.in);
+      const sub = document.createElement('div');
+      sub.textContent = c.w + '×' + c.h + (c.fromTrim ? ' ・ ' + fmt(c.in) + '〜' + fmt(c.out) : '');
+      meta.append(b, sub);
+      const btns = document.createElement('div'); btns.className = 'join-btns';
+      const mk = (label, aria, fn, dis) => {
+        const x = document.createElement('button'); x.className = 'btn'; x.type = 'button';
+        x.textContent = label; x.setAttribute('aria-label', aria); x.disabled = !!dis || isJoining;
+        x.addEventListener('click', fn); return x;
+      };
+      btns.append(
+        mk('↑', '上へ', () => { [clips[i-1], clips[i]] = [clips[i], clips[i-1]]; renderClips(); }, i === 0),
+        mk('↓', '下へ', () => { [clips[i+1], clips[i]] = [clips[i], clips[i+1]]; renderClips(); }, i === clips.length - 1),
+        mk('✕', '削除', () => { const [r] = clips.splice(i, 1); releaseClip(r); renderClips(); })
+      );
+      li.append(num, img, meta, btns);
+      joinList.appendChild(li);
+    });
+    const n = clips.length;
+    joinEmpty.style.display = n ? 'none' : '';
+    joinCount.textContent = n ? '(' + n + ')' : '';
+    joinTotal.style.display = n ? 'flex' : 'none';
+    joinTotalTime.textContent = fmt(total);
+    joinSize.textContent = n ? clips[0].w + '×' + clips[0].h : '-';
+    const r0 = n ? clips[0].w / clips[0].h : 1;
+    joinFitCard.style.display = clips.some(c => Math.abs(c.w / c.h - r0) > 0.01) ? '' : 'none';
+    joinExportBtn.disabled = n < 1 || isJoining;
+    joinExportBtn.textContent = n === 1 ? 'この1本を保存' : 'つなげて保存';
+  }
+
+  document.querySelectorAll('#joinFit .tool-btn').forEach(b => b.addEventListener('click', () => {
+    fitMode = b.dataset.fit;
+    document.querySelectorAll('#joinFit .tool-btn').forEach(x => x.classList.toggle('active', x === b));
+  }));
+
+  function drawFit(ctx, el, W, H){
+    const vw = el.videoWidth, vh = el.videoHeight;
+    if (!vw || !vh) return;
+    const k = fitMode === 'cover' ? Math.max(W / vw, H / vh) : Math.min(W / vw, H / vh);
+    const dw = vw * k, dh = vh * k;
+    if (fitMode === 'contain'){ ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); }
+    ctx.drawImage(el, (W - dw) / 2, (H - dh) / 2, dw, dh);
+  }
+
+  async function saveBlobTo(blob, filename, report){
+    let dl = null;
+    try { dl = window.claude ? await window.claude.use('downloads') : null; } catch(e){ dl = null; }
+    if (dl){
+      try { await dl.save({filename, data: blob}); report('保存しました：' + filename, 'ok'); }
+      catch(err){ report((err && err.code === 'declined') ? '保存がキャンセルされました。' : '保存できませんでした（' + (err && err.code ? err.code : 'unknown') + '）', 'error'); }
+    } else {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = filename;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      report('ダウンロードを開始しました：' + filename, 'ok');
+    }
+  }
+
+  function setJoining(on){
+    isJoining = on;
+    joinProgressWrap.classList.toggle('show', on);
+    if (!on) joinProgressFill.style.width = '0%';
+    renderClips();
+  }
+
+  joinExportBtn.addEventListener('click', async () => {
+    if (isJoining || !clips.length) return;
+    if (!hasExportSupport){ joinStatus('このブラウザは書き出しに対応していません。', 'error'); return; }
+    setJoining(true);
+    joinStatus('');
+    joinProgressLabel.textContent = '準備中…';
+    const list = clips.slice();
+    const W = list[0].w, H = list[0].h;
+    const total = list.reduce((a, c) => a + Math.max(0, c.out - c.in), 0) || 1;
+    let doneTime = 0;
+    try {
+      await ensureAudioCtx();
+      connectAudio(joinVideo);
+      const cv = document.createElement('canvas');
+      cv.width = W; cv.height = H;
+      const ctx = cv.getContext('2d');
+      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+      const stream = cv.captureStream(FPS);
+      const tracks = [...stream.getVideoTracks(), ...(destNode ? destNode.stream.getAudioTracks() : [])];
+      const picked = pickMime();
+      const rec = picked ? new MediaRecorder(new MediaStream(tracks), {mimeType: picked.mime}) : new MediaRecorder(new MediaStream(tracks));
+      const chunks = [];
+      rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+      const stopped = new Promise((res, rej) => { rec.onstop = res; rec.onerror = rej; });
+      let started = false;
+
+      for (let i = 0; i < list.length; i++){
+        const c = list[i];
+        joinProgressLabel.textContent = (i + 1) + ' / ' + list.length + ' 本目を書き出し中…';
+        const meta = waitEvent(joinVideo, 'loadeddata', 10000);
+        joinVideo.src = c.url;
+        await meta;
+        await seekEl(joinVideo, c.in);
+        drawFit(ctx, joinVideo, W, H);
+        if (!started){ rec.start(); started = true; } else rec.resume();
+        await joinVideo.play();
+        await new Promise(resolve => {
+          const step = () => {
+            drawFit(ctx, joinVideo, W, H);
+            const t = joinVideo.currentTime;
+            joinProgressFill.style.width = Math.min(100, ((doneTime + Math.max(0, t - c.in)) / total) * 100) + '%';
+            if (t >= c.out || joinVideo.ended){ joinVideo.pause(); resolve(); return; }
+            requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
+        });
+        rec.pause();
+        doneTime += Math.max(0, c.out - c.in);
+      }
+      rec.stop();
+      await stopped;
+      joinVideo.removeAttribute('src'); joinVideo.load();
+
+      const ext = picked ? picked.ext : 'webm';
+      const blob = new Blob(chunks, {type: picked ? picked.mime.split(';')[0] : 'video/webm'});
+      const filename = (sanitizeFilename(joinFilenameInput.value) || joinDefaultName()) + '.' + ext;
+      joinProgressLabel.textContent = '保存中…';
+      await saveBlobTo(blob, filename, joinStatus);
+    } catch(err){
+      joinVideo.pause();
+      joinStatus('書き出し中にエラーが発生しました：' + (err && err.message ? err.message : err), 'error');
+    } finally {
+      setJoining(false);
+    }
+  });
+
+  renderClips();
 
 })();
 </script>
